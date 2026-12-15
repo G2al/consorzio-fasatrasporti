@@ -269,6 +269,75 @@ class AdminPanelTest extends TestCase
         UploadedDocument::query()->whereKey($document->id)->delete();
     }
 
+    public function test_admin_can_download_all_documents_of_a_template_for_one_company(): void
+    {
+        $this->seed();
+        Storage::fake('public');
+
+        $admin = User::query()
+            ->where('email', 'admin@admin.com')
+            ->firstOrFail();
+
+        $company = User::query()->create([
+            'name' => 'Gimi Test SRL',
+            'email' => 'gimi-test@example.com',
+            'password' => 'Password1',
+            'role' => 'company',
+            'approval_status' => 'approved',
+            'approved_at' => now(),
+        ]);
+
+        $otherCompany = User::query()->create([
+            'name' => 'Altra Test SRL',
+            'email' => 'altra-test@example.com',
+            'password' => 'Password1',
+            'role' => 'company',
+            'approval_status' => 'approved',
+            'approved_at' => now(),
+        ]);
+
+        $template = DocumentTemplate::query()
+            ->whereHas('section', fn ($query) => $query->where('slug', 'veicoli'))
+            ->firstOrFail();
+
+        $vehicles = [
+            $company->vehicles()->create(['plate' => 'ZZ999ZZ', 'capacity' => 50]),
+            $company->vehicles()->create(['plate' => 'AA111AA', 'capacity' => 20]),
+        ];
+        $pendingVehicle = $company->vehicles()->create(['plate' => 'BB222BB', 'capacity' => 30]);
+        $otherVehicle = $otherCompany->vehicles()->create(['plate' => 'CC333CC', 'capacity' => 10]);
+
+        foreach ([...$vehicles, $pendingVehicle, $otherVehicle] as $vehicle) {
+            $path = 'uploaded-documents/test/'.$vehicle->plate.'.pdf';
+            Storage::disk('public')->put($path, 'PDF test');
+
+            $vehicle->documents()->create([
+                'template_id' => $template->id,
+                'file_path' => $path,
+                'status' => $vehicle->is($pendingVehicle) ? 'pending' : 'approved',
+                'has_expiry' => true,
+                'expiry_date' => now()->addMonths(6),
+            ]);
+        }
+
+        $response = $this->actingAs($admin, 'admin')
+            ->get(route('admin.downloads.companies.templates.show', [$company, $template]));
+
+        $response->assertOk()->assertDownload();
+
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($response->baseResponse->getFile()->getPathname()));
+
+        $entries = collect(range(0, $zip->numFiles - 1))->map(fn (int $index): string => $zip->getNameIndex($index));
+        $zip->close();
+
+        $this->assertCount(3, $entries);
+        $this->assertTrue($entries->contains(fn (string $entry): bool => str_starts_with($entry, 'AA111AA')));
+        $this->assertTrue($entries->contains(fn (string $entry): bool => str_starts_with($entry, 'ZZ999ZZ')));
+        $this->assertTrue($entries->contains(fn (string $entry): bool => str_starts_with($entry, 'riepilogo-') && str_ends_with($entry, '.pdf')));
+        $this->assertFalse($entries->contains(fn (string $entry): bool => str_contains($entry, 'BB222BB') || str_contains($entry, 'CC333CC')));
+    }
+
     public function test_template_pdf_shows_only_latest_approved_document_per_company_and_marks_it_expired(): void
     {
         $this->seed();

@@ -156,6 +156,14 @@ class TemplateCompanies extends Page implements HasTable
                     ->visible(fn (User $record): bool => filled($record->template_document_id))
                     ->url(fn (User $record): string => route('admin.downloads.documents.show', $record->template_document_id))
                     ->openUrlInNewTab(),
+                Action::make('downloadCompanyZip')
+                    ->label('ZIP tutti')
+                    ->tooltip('Tutti i documenti approvati di questo tipo per la societa, con riepilogo PDF')
+                    ->icon(Heroicon::OutlinedArchiveBox)
+                    ->color('gray')
+                    ->visible(fn (User $record): bool => filled($record->template_document_id))
+                    ->url(fn (User $record): string => route('admin.downloads.companies.templates.show', [$record, $this->record]))
+                    ->openUrlInNewTab(),
             ])
             ->defaultSort('name');
     }

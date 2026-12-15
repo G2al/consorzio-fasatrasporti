@@ -8,6 +8,7 @@ use App\Filament\Resources\DocumentTemplates\Pages\TemplateCompanies;
 use App\Filament\Resources\DocumentTemplates\RelationManagers\SubtemplatesRelationManager;
 use App\Models\DocumentTemplate;
 use App\Models\DocumentCategory;
+use App\Models\User;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -123,6 +124,27 @@ class DocumentTemplateResource extends Resource
                     ->color('gray')
                     ->url(fn (DocumentTemplate $record): string => route('admin.downloads.templates.show', $record))
                     ->openUrlInNewTab(),
+                Action::make('downloadByCompany')
+                    ->label('ZIP per societa')
+                    ->icon(Heroicon::OutlinedBuildingOffice)
+                    ->color('gray')
+                    ->modalHeading(fn (DocumentTemplate $record): string => 'Scarica '.$record->name.' per societa')
+                    ->modalDescription('Scarica in un unico ZIP tutti i documenti approvati della societa scelta, con il riepilogo PDF.')
+                    ->modalSubmitActionLabel('Scarica ZIP')
+                    ->schema([
+                        Select::make('company_id')
+                            ->label('Societa')
+                            ->options(fn (): array => User::query()
+                                ->where('role', 'company')
+                                ->orderBy('name')
+                                ->pluck('name', 'id')
+                                ->all())
+                            ->searchable()
+                            ->required(),
+                    ])
+                    ->action(function (DocumentTemplate $record, array $data, $livewire): void {
+                        $livewire->redirect(route('admin.downloads.companies.templates.show', [$data['company_id'], $record]));
+                    }),
                 ActionGroup::make([
                     Action::make('downloadApprovedPdf')
                         ->label('PDF approvati')

@@ -3,8 +3,10 @@
 namespace App\Filament\Resources\Users\Pages;
 
 use App\Filament\Resources\Users\UserResource;
+use App\Models\DocumentTemplate;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
+use Filament\Forms\Components\Select;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Icons\Heroicon;
 
@@ -22,6 +24,24 @@ class EditUser extends EditRecord
                 ->visible(fn (): bool => $this->record->role === 'company')
                 ->url(fn (): string => route('admin.downloads.companies.show', [$this->record, 'all']))
                 ->openUrlInNewTab(),
+            Action::make('downloadByTemplate')
+                ->label('ZIP per documento')
+                ->icon(Heroicon::OutlinedFunnel)
+                ->color('gray')
+                ->visible(fn (): bool => $this->record->role === 'company')
+                ->modalHeading('Scarica documenti per tipo')
+                ->modalDescription('Scarica in un unico ZIP tutti i documenti approvati del tipo scelto (es. ATP, Patente), con il riepilogo PDF.')
+                ->modalSubmitActionLabel('Scarica ZIP')
+                ->schema([
+                    Select::make('template_id')
+                        ->label('Documento')
+                        ->options(fn (): array => self::templateOptions())
+                        ->searchable()
+                        ->required(),
+                ])
+                ->action(function (array $data): void {
+                    $this->redirect(route('admin.downloads.companies.templates.show', [$this->record, $data['template_id']]));
+                }),
             Action::make('documentOverview')
                 ->label('Panoramica documenti')
                 ->icon(Heroicon::OutlinedClipboardDocumentList)
@@ -51,6 +71,20 @@ class EditUser extends EditRecord
                 ->openUrlInNewTab(),
             DeleteAction::make(),
         ];
+    }
+
+    /**
+     * @return array<string, array<int, string>>
+     */
+    public static function templateOptions(): array
+    {
+        return DocumentTemplate::query()
+            ->with('section')
+            ->orderBy('name')
+            ->get()
+            ->groupBy(fn (DocumentTemplate $template): string => $template->section?->name ?: 'Altro')
+            ->map(fn ($templates): array => $templates->pluck('name', 'id')->all())
+            ->all();
     }
 
     protected function mutateFormDataBeforeSave(array $data): array

@@ -56,6 +56,59 @@ class DocumentDownloadController extends Controller
         );
     }
 
+    public function companyTemplate(User $company, DocumentTemplate $template): BinaryFileResponse
+    {
+        abort_unless($company->role === 'company', Response::HTTP_NOT_FOUND);
+
+        $scope = match ($template->section?->slug) {
+            'dipendenti' => 'employees',
+            'veicoli' => 'vehicles',
+            default => 'company',
+        };
+
+        $documents = $this->companyDocumentsQuery($company, $scope)
+            ->where('template_id', $template->id)
+            ->where('status', 'approved')
+            ->whereNull('parent_uploaded_document_id')
+            ->with(['template.section', 'subtemplate', 'documentable'])
+            ->get()
+            ->sortByDesc(fn (UploadedDocument $document): int => $document->approved_at?->getTimestamp() ?? $document->updated_at?->getTimestamp() ?? 0)
+            ->groupBy(fn (UploadedDocument $document): string => $document->documentable_type.':'.$document->documentable_id)
+            ->map(fn (Collection $documents): UploadedDocument => $documents->first())
+            ->sortBy(fn (UploadedDocument $document): string => Str::lower($this->sortableOwnerLabel($document)))
+            ->values();
+
+        $ownerColumn = match ($scope) {
+            'employees' => 'Autista',
+            'vehicles' => 'Veicolo',
+            default => 'Societa',
+        };
+
+        $rows = $documents
+            ->map(fn (UploadedDocument $document): array => [
+                $this->documentName($document),
+                $this->sortableOwnerLabel($document),
+                $document->isExpired() ? 'Scaduto' : 'Valido',
+                $this->expiryLabel($document),
+            ])
+            ->all();
+
+        $baseName = $this->slug($template->name).'-'.$this->slug($company->name);
+        $summary = SimplePdf::table(
+            $template->name.' - '.$company->name,
+            ['Documento', $ownerColumn, 'Stato', 'Scadenza'],
+            $rows,
+        );
+
+        return $this->zipResponse(
+            $documents,
+            $baseName.'.zip',
+            fn (UploadedDocument $document): string => $this->slug($this->sortableOwnerLabel($document)).'/'.$this->documentFileName($document),
+            'Nessun documento approvato disponibile per il download.',
+            ['riepilogo-'.$baseName.'.pdf' => $summary],
+        );
+    }
+
     public function companyPdf(User $company, string $scope = 'all'): Response
     {
         abort_unless($company->role === 'company', Response::HTTP_NOT_FOUND);
@@ -188,8 +241,9 @@ class DocumentDownloadController extends Controller
 
     /**
      * @param  iterable<UploadedDocument>  $documents
+     * @param  array<string, string>  $extraEntries  Contenuti aggiuntivi (nome file => contenuto) da inserire nello ZIP.
      */
-    private function zipResponse(iterable $documents, string $downloadName, callable $pathResolver, string $emptyMessage): BinaryFileResponse
+    private function zipResponse(iterable $documents, string $downloadName, callable $pathResolver, string $emptyMessage, array $extraEntries = []): BinaryFileResponse
     {
         $exportDirectory = storage_path('app/private/exports');
 
@@ -211,6 +265,12 @@ class DocumentDownloadController extends Controller
 
             $entryPath = $this->uniqueZipPath($pathResolver($document), $added);
             $zip->addFile(Storage::disk('public')->path($document->file_path), $entryPath);
+        }
+
+        if ($added !== []) {
+            foreach ($extraEntries as $entryName => $contents) {
+                $zip->addFromString($this->uniqueZipPath($entryName, $added), $contents);
+            }
         }
 
         $zip->close();
@@ -457,6 +517,32 @@ class DocumentDownloadController extends Controller
             $documentable instanceof Vehicle => $documentable->plate.' '.$documentable->capacity.' posti',
             default => 'elemento',
         };
+    }
+
+    /**
+     * Etichetta usata per ordinare e mostrare l'intestatario: dipendenti come "Cognome Nome".
+     */
+    private function sortableOwnerLabel(UploadedDocument $document): string
+    {
+        $documentable = $document->documentable;
+
+        return match (true) {
+            $documentable instanceof Employee => trim($documentable->last_name.' '.$documentable->first_name),
+            $documentable instanceof Vehicle => trim($documentable->plate.' ('.$documentable->capacity.' posti)'),
+            $documentable instanceof User => $documentable->name,
+            default => 'Elemento non disponibile',
+        };
+    }
+
+    private function expiryLabel(UploadedDocument $document): string
+    {
+        $expiry = $document->expiry_date?->format('d/m/Y') ?: '-';
+
+        if ($document->internal_expiry_date) {
+            $expiry .= ' | '.($document->internal_expiry_name ?: 'Requisito interno').': '.$document->internal_expiry_date->format('d/m/Y');
+        }
+
+        return $expiry;
     }
 
     private function documentSectionLabel(UploadedDocument $document): string

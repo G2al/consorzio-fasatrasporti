@@ -15,6 +15,8 @@ Route::middleware('auth:admin')
     ->group(function (): void {
         Route::get('/documents/{document}', [DocumentDownloadController::class, 'document'])
             ->name('documents.show');
+        Route::get('/companies/{company}/templates/{template}', [DocumentDownloadController::class, 'companyTemplate'])
+            ->name('companies.templates.show');
         Route::get('/companies/{company}/{scope?}', [DocumentDownloadController::class, 'company'])
             ->whereIn('scope', ['all', 'company', 'employees', 'vehicles'])
             ->name('companies.show');

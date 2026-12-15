@@ -1981,11 +1981,28 @@
         renderEmployees();
     }
 
+    function employeeDisplayName(employee) {
+        return `${employee?.last_name || ''} ${employee?.first_name || ''}`.trim();
+    }
+
+    function compareEmployees(a, b) {
+        const options = { sensitivity: 'base', numeric: true };
+
+        return (a.last_name || '').trim().localeCompare((b.last_name || '').trim(), 'it', options)
+            || (a.first_name || '').trim().localeCompare((b.first_name || '').trim(), 'it', options);
+    }
+
     function renderEmployees() {
         const container = qs('[data-employees]');
         const search = (qs('[data-employee-search]')?.value || '').trim().toLowerCase();
         const employees = filteredEntities(appState.employees, appState.employeeFilter)
-            .filter((employee) => `${employee.first_name} ${employee.last_name}`.toLowerCase().includes(search));
+            .filter((employee) => {
+                const name = employeeDisplayName(employee).toLowerCase();
+                const reversed = `${employee.first_name} ${employee.last_name}`.toLowerCase();
+
+                return name.includes(search) || reversed.includes(search);
+            })
+            .sort(compareEmployees);
 
         if (!employees.length) {
             container.innerHTML = appState.employees.length
@@ -1999,10 +2016,10 @@
             const deletion = entityDeletionMeta(employee);
 
             return `
-            <button class="entity-card rich" type="button" data-open-documents="employee" data-id="${employee.id}" data-title="${escapeHtml(`${employee.first_name} ${employee.last_name}`)}" data-subtitle="${escapeHtml(progress.label)}">
+            <button class="entity-card rich" type="button" data-open-documents="employee" data-id="${employee.id}" data-title="${escapeHtml(employeeDisplayName(employee))}" data-subtitle="${escapeHtml(progress.label)}">
                 <span class="entity-icon">${svg('user')}</span>
                 <span class="entity-main">
-                    <span class="entity-title">${escapeHtml(employee.first_name)} ${escapeHtml(employee.last_name)}</span>
+                    <span class="entity-title">${escapeHtml(employeeDisplayName(employee))}</span>
                     <span class="meta">${escapeHtml(progress.label)}</span>
                     ${deletion ? `<span class="entity-inline-note ${escapeHtml(deletion.tone)}">${escapeHtml(deletion.label)}</span>` : ''}
                     <span class="progress-line"><span style="width: ${progress.percent}%"></span></span>
@@ -2364,7 +2381,7 @@
                     appState.employees = appState.employees.map((employee) => employee.id === data.employee.id ? data.employee : employee);
                     renderEmployees();
                     options.entity = data.employee;
-                    options.title = `${data.employee.first_name} ${data.employee.last_name}`;
+                    options.title = employeeDisplayName(data.employee);
                 } else {
                     appState.vehicles = appState.vehicles.map((vehicle) => vehicle.id === data.vehicle.id ? data.vehicle : vehicle);
                     renderVehicles();
