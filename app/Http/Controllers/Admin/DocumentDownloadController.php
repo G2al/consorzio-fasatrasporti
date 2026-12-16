@@ -492,10 +492,26 @@ class DocumentDownloadController extends Controller
             $document->template?->name,
             $document->subtemplate?->name,
             $this->documentOwnerLabel($document),
-            $document->approved_at?->format('Ymd') ?: $document->updated_at?->format('Ymd'),
+            $this->fileNameExpiryPart($document),
         ]);
 
         return $this->slug(implode('-', $parts)).($extension ? '.'.$extension : '');
+    }
+
+    /**
+     * Parte del nome file con la scadenza (es. "scad-30-04-2027"); "senza-scadenza" se il documento non scade.
+     */
+    private function fileNameExpiryPart(UploadedDocument $document): ?string
+    {
+        if ($document->parent_uploaded_document_id) {
+            return null;
+        }
+
+        $expiry = $document->expiry_date ?? $document->internal_expiry_date;
+
+        return $expiry
+            ? 'scad-'.$expiry->format('d-m-Y')
+            : 'senza-scadenza';
     }
 
     private function documentName(UploadedDocument $document): string

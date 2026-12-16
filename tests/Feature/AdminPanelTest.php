@@ -332,7 +332,8 @@ class AdminPanelTest extends TestCase
         $zip->close();
 
         $this->assertCount(3, $entries);
-        $this->assertTrue($entries->contains(fn (string $entry): bool => str_starts_with($entry, 'AA111AA')));
+        $expirySuffix = 'scad-'.now()->addMonths(6)->format('d-m-Y').'.pdf';
+        $this->assertTrue($entries->contains(fn (string $entry): bool => str_starts_with($entry, 'AA111AA') && str_ends_with($entry, $expirySuffix)));
         $this->assertTrue($entries->contains(fn (string $entry): bool => str_starts_with($entry, 'ZZ999ZZ')));
         $this->assertTrue($entries->contains(fn (string $entry): bool => str_starts_with($entry, 'riepilogo-') && str_ends_with($entry, '.pdf')));
         $this->assertFalse($entries->contains(fn (string $entry): bool => str_contains($entry, 'BB222BB') || str_contains($entry, 'CC333CC')));
